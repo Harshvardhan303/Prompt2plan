@@ -3,8 +3,7 @@
 Prompt2Plan is an adaptive, constraint-aware AI learning and planning platform built around the loop:
 **Plan → Learn → Practise → Recall → Evaluate → Adapt.**
 
-- **Live Frontend:** https://prompt2plan.vercel.app
-- **Live Backend API:** https://prompt2plan-api.vercel.app
+- **Live App:** https://prompt2plan.vercel.app
 
 ---
 
