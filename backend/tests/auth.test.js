@@ -140,14 +140,54 @@ test("SupabasePlanStore enforces user ownership across Account A and Account B",
   // Account A's plan remains intact
   const aRead = await store.getPlan("plan-1", "user-A");
   assert.equal(aRead.plan.title, "A Plan");
+
+  // Topics ownership
+  await store.upsertTopic(
+    { topicId: "topic-1", planId: "plan-1", topicName: "Graphs", sourceTaskId: "t1", learnedAt: "2026-01-01T00:00:00Z", nextReviewAt: "2026-01-02T00:00:00Z", reviewIntervalDays: 1, reviewCount: 0, lastRecallScore: null, status: "learning" },
+    "user-A"
+  );
+  await assert.rejects(
+    () => store.upsertTopic({ topicId: "topic-1", planId: "plan-1", topicName: "Hijacked", sourceTaskId: "t1" }, "user-B"),
+    (err) => err.status === 403 && err.code === "FORBIDDEN"
+  );
+
+  // Assessments ownership
+  await store.upsertAssessment(
+    { assessmentId: "plan-1::task::t1", planId: "plan-1", level: "task", unitId: "t1", unitTitle: "Graphs", status: "in_progress", questions: [] },
+    "user-A"
+  );
+  assert.equal(await store.getAssessment("plan-1::task::t1", "user-B"), null);
+  await assert.rejects(
+    () => store.upsertAssessment({ assessmentId: "plan-1::task::t1", planId: "plan-1", level: "task", unitId: "t1", unitTitle: "Hijacked", status: "completed", questions: [] }, "user-B"),
+    (err) => err.status === 403 && err.code === "FORBIDDEN"
+  );
+
+  // Quiz sessions ownership
+  await store.saveQuizSession(
+    { sessionId: "qs-1", topicId: "topic-1", topicName: "Graphs", interleave: false, questions: [], answers: {} },
+    "user-A"
+  );
+  assert.equal(await store.getQuizSession("qs-1", "user-B"), null);
+  await assert.rejects(
+    () => store.saveQuizSession({ sessionId: "qs-1", topicId: "topic-1", topicName: "Hijacked", interleave: false, questions: [], answers: {} }, "user-B"),
+    (err) => err.status === 403 && err.code === "FORBIDDEN"
+  );
 });
 
-test("POST /api/migrate-local imports local data safely and prevents duplicate imports", async () => {
+test("POST /api/migrate-local requires auth when enabled, preserves states, and prevents duplicates", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "p2p-migrate-"));
   const store = new JsonPlanStore(path.join(tmpDir, "store.json"));
+  const mockSupabaseClient = {
+    auth: {
+      getUser: async (token) =>
+        token === "token-A"
+          ? { data: { user: { id: "user-A", email: "a@example.com" } }, error: null }
+          : { data: { user: null }, error: { message: "Invalid" } }
+    }
+  };
   const app = createApp({
     aiProvider: { isConfigured: () => false, getInfo: () => ({ provider: "gemini", model: "test", configured: false }) },
-    supabaseClient: null,
+    supabaseClient: mockSupabaseClient,
     store
   });
 
@@ -167,24 +207,47 @@ test("POST /api/migrate-local imports local data safely and prevents duplicate i
 
   try {
     const payload = {
-      plans: [{ id: "p-local-1", constraints: { title: "Local Plan" }, plan: { title: "Local Plan", milestones: [] } }],
-      topics: [{ topicId: "t-1", planId: "p-local-1", topicName: "Arrays", sourceTaskId: "task-1", learnedAt: "2026-01-01T00:00:00Z", nextReviewAt: "2026-01-02T00:00:00Z", reviewIntervalDays: 1, reviewCount: 0, lastRecallScore: null, status: "learning" }],
-      attempts: [{ attemptId: "att-1", planId: "p-local-1", topicId: "t-1", topicName: "Arrays", revisionDate: "2026-01-01T00:00:00Z", method: "mcq", questionsAttempted: 2, correctAnswers: 2, incorrectAnswers: 0, recallScore: 1, nextScheduledReviewAt: "2026-01-04T00:00:00Z" }],
-      assessments: [{ assessmentId: "p-local-1::task::task-1", planId: "p-local-1", level: "task", unitId: "task-1", unitTitle: "Arrays", status: "completed", questions: [] }],
+      plans: [
+        {
+          id: "p-local-1",
+          constraints: { title: "Local Plan" },
+          plan: {
+            title: "Local Plan",
+            milestones: [{ id: "m1", tasks: [{ id: "task-1", title: "Arrays", status: "completed", dayIndex: 1, durationMinutes: 30 }] }]
+          }
+        }
+      ],
+      topics: [{ topicId: "t-1", planId: "p-local-1", topicName: "Arrays", sourceTaskId: "task-1", learnedAt: "2026-01-01T00:00:00Z", nextReviewAt: "2026-01-05T00:00:00Z", reviewIntervalDays: 4, reviewCount: 1, lastRecallScore: 0.9, status: "learning" }],
+      attempts: [{ attemptId: "att-1", planId: "p-local-1", topicId: "t-1", topicName: "Arrays", revisionDate: "2026-01-01T00:00:00Z", method: "mcq", questionsAttempted: 2, correctAnswers: 2, incorrectAnswers: 0, recallScore: 1, nextScheduledReviewAt: "2026-01-05T00:00:00Z" }],
+      assessments: [{ assessmentId: "p-local-1::task::task-1", planId: "p-local-1", level: "task", unitId: "task-1", unitTitle: "Arrays", status: "in_progress", currentAttempt: { currentIndex: 2, answers: { q1: 0 } }, questions: [] }],
       assessmentAttempts: [{ attemptId: "aa-1", assessmentId: "p-local-1::task::task-1", planId: "p-local-1", level: "task", unitId: "task-1", unitTitle: "Arrays", completedAt: "2026-01-01T00:00:00Z", totalQuestions: 3, correctAnswers: 3, incorrectAnswers: 0, scorePercent: 100 }]
     };
 
-    const first = await fetch(`${srv.baseUrl}/api/migrate-local`, {
+    // Unauthenticated migration rejected with 401
+    const unauth = await fetch(`${srv.baseUrl}/api/migrate-local`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    assert.equal(unauth.status, 401);
+
+    const first = await fetch(`${srv.baseUrl}/api/migrate-local`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer token-A" },
       body: JSON.stringify(payload)
     }).then(r => r.json());
     assert.deepEqual(first.migrated, { plans: 1, topics: 1, attempts: 1, assessments: 1, assessmentAttempts: 1 });
 
+    // Verify completed task, revision date, and paused assessment position are preserved
+    const savedPlan = store.getPlan("p-local-1");
+    assert.equal(savedPlan.plan.milestones[0].tasks[0].status, "completed");
+    assert.equal(store.listTopics("p-local-1")[0].nextReviewAt, "2026-01-05T00:00:00Z");
+    assert.equal(store.getAssessment("p-local-1::task::task-1").currentAttempt.currentIndex, 2);
+
     // Second run must not duplicate anything
     const second = await fetch(`${srv.baseUrl}/api/migrate-local`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Authorization: "Bearer token-A" },
       body: JSON.stringify(payload)
     }).then(r => r.json());
     assert.deepEqual(second.migrated, { plans: 0, topics: 0, attempts: 0, assessments: 0, assessmentAttempts: 0 });
