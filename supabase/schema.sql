@@ -128,7 +128,6 @@ create policy "topics_delete_own" on public.topics for delete to authenticated u
 
 create policy "rev_attempts_select_own" on public.revision_attempts for select to authenticated using ((select auth.uid()) = user_id);
 create policy "rev_attempts_insert_own" on public.revision_attempts for insert to authenticated with check ((select auth.uid()) = user_id);
-create policy "rev_attempts_delete_own" on public.revision_attempts for delete to authenticated using ((select auth.uid()) = user_id);
 
 create policy "assessments_select_own" on public.assessments for select to authenticated using ((select auth.uid()) = user_id);
 create policy "assessments_insert_own" on public.assessments for insert to authenticated with check ((select auth.uid()) = user_id);
@@ -137,7 +136,6 @@ create policy "assessments_delete_own" on public.assessments for delete to authe
 
 create policy "assess_attempts_select_own" on public.assessment_attempts for select to authenticated using ((select auth.uid()) = user_id);
 create policy "assess_attempts_insert_own" on public.assessment_attempts for insert to authenticated with check ((select auth.uid()) = user_id);
-create policy "assess_attempts_delete_own" on public.assessment_attempts for delete to authenticated using ((select auth.uid()) = user_id);
 
 create policy "quiz_sessions_select_own" on public.quiz_sessions for select to authenticated using ((select auth.uid()) = user_id);
 create policy "quiz_sessions_insert_own" on public.quiz_sessions for insert to authenticated with check ((select auth.uid()) = user_id);
@@ -148,3 +146,4 @@ create policy "quiz_sessions_delete_own" on public.quiz_sessions for delete to a
 grant usage on schema public to authenticated, service_role;
 grant all on all tables in schema public to service_role;
 grant select, insert, update, delete on all tables in schema public to authenticated;
+revoke delete on public.revision_attempts, public.assessment_attempts from authenticated;

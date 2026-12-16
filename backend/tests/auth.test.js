@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createApp } from "../src/app.js";
 import { JsonPlanStore } from "../src/services/store.js";
 
@@ -273,4 +274,33 @@ test("createApp throws when VERCEL=1 and Supabase is not configured", () => {
     if (prevVercel === undefined) delete process.env.VERCEL;
     else process.env.VERCEL = prevVercel;
   }
+});
+
+test("Schema and migration protect revision_attempts and assessment_attempts from direct user deletion while preserving cascade", () => {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const schemaSql = fs.readFileSync(path.join(repoRoot, "supabase", "schema.sql"), "utf8");
+  const migrationSql = fs.readFileSync(
+    path.join(repoRoot, "supabase", "migrations", "20261217_001_protect_attempt_history_delete.sql"),
+    "utf8"
+  );
+
+  // schema.sql must not grant DELETE policies to authenticated users on attempt history tables
+  assert.doesNotMatch(schemaSql, /create policy "rev_attempts_delete_own"/i);
+  assert.doesNotMatch(schemaSql, /create policy "assess_attempts_delete_own"/i);
+  assert.match(schemaSql, /create policy "rev_attempts_select_own"/i);
+  assert.match(schemaSql, /create policy "rev_attempts_insert_own"/i);
+  assert.match(schemaSql, /create policy "assess_attempts_select_own"/i);
+  assert.match(schemaSql, /create policy "assess_attempts_insert_own"/i);
+  assert.match(schemaSql, /revoke delete on public\.revision_attempts, public\.assessment_attempts from authenticated;/i);
+  assert.match(schemaSql, /references auth\.users\(id\) on delete cascade/i);
+
+  // Migration must non-destructively drop the policies and revoke DELETE
+  assert.match(migrationSql, /drop policy if exists "rev_attempts_delete_own" on public\.revision_attempts;/i);
+  assert.match(migrationSql, /drop policy if exists "assess_attempts_delete_own" on public\.assessment_attempts;/i);
+  assert.match(migrationSql, /revoke delete on public\.revision_attempts from authenticated;/i);
+  assert.match(migrationSql, /revoke delete on public\.assessment_attempts from authenticated;/i);
+
+  // Store API exposes no direct attempt deletion methods
+  assert.equal(typeof SupabasePlanStore.prototype.deleteAttempt, "undefined");
+  assert.equal(typeof SupabasePlanStore.prototype.deleteAssessmentAttempt, "undefined");
 });
