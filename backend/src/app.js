@@ -64,6 +64,12 @@ function handleError(res, err) {
       demo: false
     });
   }
+  if (err?.status === 403 || err?.code === "FORBIDDEN") {
+    return res.status(403).json({
+      error: err.message || "Forbidden.",
+      code: "FORBIDDEN"
+    });
+  }
   console.error("Unhandled API error:", err?.message || err);
   return res.status(500).json({
     error: "Internal server error.",
@@ -86,6 +92,12 @@ export function createApp({
   supabaseClient = createSupabaseAdminClient(),
   store = null
 } = {}) {
+  if (process.env.VERCEL === "1" && !store && !supabaseClient) {
+    throw new Error(
+      "Supabase configuration (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY) is required in Vercel production."
+    );
+  }
+
   const activeStore =
     store ||
     (supabaseClient
@@ -760,6 +772,103 @@ export function createApp({
       const saved = await activeStore.upsertAssessment(updated, req.userId);
       res.json({
         assessment: sanitizeAssessmentForClient(saved)
+      });
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  app.post("/api/migrate-local", async (req, res) => {
+    try {
+      const payload = req.body && typeof req.body === "object" ? req.body : {};
+      const plans = Array.isArray(payload.plans) ? payload.plans : [];
+      const topics = Array.isArray(payload.topics) ? payload.topics : [];
+      const attempts = Array.isArray(payload.attempts) ? payload.attempts : [];
+      const assessments = Array.isArray(payload.assessments) ? payload.assessments : [];
+      const assessmentAttempts = Array.isArray(payload.assessmentAttempts)
+        ? payload.assessmentAttempts
+        : [];
+
+      const existingPlans = await activeStore.listPlans(req.userId);
+      const existingPlanIds = new Set(existingPlans.map(p => p.id));
+      let importedPlans = 0;
+      for (const p of plans) {
+        if (!p?.id || !p?.plan || existingPlanIds.has(p.id)) continue;
+        await activeStore.savePlan(p, req.userId);
+        existingPlanIds.add(p.id);
+        importedPlans++;
+      }
+
+      const existingTopics = await activeStore.listTopics(null, req.userId);
+      const existingTopicIds = new Set(existingTopics.map(t => t.topicId));
+      let importedTopics = 0;
+      for (const t of topics) {
+        if (!t?.topicId || !t?.planId || !existingPlanIds.has(t.planId) || existingTopicIds.has(t.topicId)) {
+          continue;
+        }
+        await activeStore.upsertTopic(t, req.userId);
+        existingTopicIds.add(t.topicId);
+        importedTopics++;
+      }
+
+      const existingAttempts = await activeStore.listAttempts(null, req.userId);
+      const existingAttemptIds = new Set(existingAttempts.map(a => a.attemptId));
+      let importedAttempts = 0;
+      for (const a of attempts) {
+        if (
+          !a?.attemptId ||
+          !a?.planId ||
+          !a?.topicId ||
+          !existingPlanIds.has(a.planId) ||
+          !existingTopicIds.has(a.topicId) ||
+          existingAttemptIds.has(a.attemptId)
+        ) {
+          continue;
+        }
+        await activeStore.addAttempt(a, req.userId);
+        existingAttemptIds.add(a.attemptId);
+        importedAttempts++;
+      }
+
+      const existingAssessments = await activeStore.listAssessments(null, req.userId);
+      const existingAssessmentIds = new Set(existingAssessments.map(a => a.assessmentId));
+      let importedAssessments = 0;
+      for (const a of assessments) {
+        if (!a?.assessmentId || !a?.planId || !existingPlanIds.has(a.planId) || existingAssessmentIds.has(a.assessmentId)) {
+          continue;
+        }
+        await activeStore.upsertAssessment(a, req.userId);
+        existingAssessmentIds.add(a.assessmentId);
+        importedAssessments++;
+      }
+
+      const existingAssessAttempts = await activeStore.listAssessmentAttempts(null, null, req.userId);
+      const existingAssessAttemptIds = new Set(existingAssessAttempts.map(a => a.attemptId));
+      let importedAssessmentAttempts = 0;
+      for (const a of assessmentAttempts) {
+        if (
+          !a?.attemptId ||
+          !a?.assessmentId ||
+          !a?.planId ||
+          !existingPlanIds.has(a.planId) ||
+          !existingAssessmentIds.has(a.assessmentId) ||
+          existingAssessAttemptIds.has(a.attemptId)
+        ) {
+          continue;
+        }
+        await activeStore.addAssessmentAttempt(a, req.userId);
+        existingAssessAttemptIds.add(a.attemptId);
+        importedAssessmentAttempts++;
+      }
+
+      res.json({
+        migrated: {
+          plans: importedPlans,
+          topics: importedTopics,
+          attempts: importedAttempts,
+          assessments: importedAssessments,
+          assessmentAttempts: importedAssessmentAttempts
+        }
       });
     } catch (err) {
       handleError(res, err);

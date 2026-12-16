@@ -6,6 +6,8 @@ import path from "node:path";
 import { createApp } from "../src/app.js";
 import { JsonPlanStore } from "../src/services/store.js";
 
+import { SupabasePlanStore } from "../src/services/supabaseStore.js";
+
 test("Protected routes reject missing/invalid Bearer token when Supabase Auth is enabled and allow valid user", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "p2p-auth-"));
   const store = new JsonPlanStore(path.join(tmpDir, "store.json"));
@@ -72,5 +74,140 @@ test("Protected routes reject missing/invalid Bearer token when Supabase Auth is
     assert.deepEqual(data.plans, []);
   } finally {
     await srv.close();
+  }
+});
+
+test("SupabasePlanStore enforces user ownership across Account A and Account B", async () => {
+  const tables = {
+    plans: new Map(),
+    topics: new Map(),
+    assessments: new Map(),
+    quiz_sessions: new Map()
+  };
+  const pkMap = {
+    plans: "id",
+    topics: "topic_id",
+    assessments: "assessment_id",
+    quiz_sessions: "session_id"
+  };
+
+  const mockDb = {
+    from(table) {
+      const filters = {};
+      return {
+        select() {
+          return this;
+        },
+        eq(col, val) {
+          filters[col] = val;
+          return this;
+        },
+        async maybeSingle() {
+          const pk = pkMap[table];
+          const row = tables[table].get(filters[pk]);
+          if (!row) return { data: null, error: null };
+          if (filters.user_id && row.user_id !== filters.user_id) {
+            return { data: null, error: null };
+          }
+          return { data: row, error: null };
+        },
+        upsert(payload) {
+          const pk = pkMap[table];
+          tables[table].set(payload[pk], payload);
+          return {
+            select: () => ({
+              single: async () => ({ data: payload, error: null })
+            })
+          };
+        }
+      };
+    }
+  };
+
+  const store = new SupabasePlanStore(mockDb);
+  await store.savePlan({ id: "plan-1", constraints: {}, plan: { title: "A Plan", milestones: [] } }, "user-A");
+
+  // Account B cannot read Account A's plan
+  const bRead = await store.getPlan("plan-1", "user-B");
+  assert.equal(bRead, null);
+
+  // Account B cannot overwrite Account A's plan via colliding ID
+  await assert.rejects(
+    () => store.savePlan({ id: "plan-1", constraints: {}, plan: { title: "Hijacked", milestones: [] } }, "user-B"),
+    (err) => err.status === 403 && err.code === "FORBIDDEN"
+  );
+
+  // Account A's plan remains intact
+  const aRead = await store.getPlan("plan-1", "user-A");
+  assert.equal(aRead.plan.title, "A Plan");
+});
+
+test("POST /api/migrate-local imports local data safely and prevents duplicate imports", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "p2p-migrate-"));
+  const store = new JsonPlanStore(path.join(tmpDir, "store.json"));
+  const app = createApp({
+    aiProvider: { isConfigured: () => false, getInfo: () => ({ provider: "gemini", model: "test", configured: false }) },
+    supabaseClient: null,
+    store
+  });
+
+  const srv = await new Promise(resolve => {
+    const server = app.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      resolve({
+        baseUrl: `http://127.0.0.1:${port}`,
+        close: () =>
+          new Promise(done => {
+            server.closeAllConnections?.();
+            server.close(() => done());
+          })
+      });
+    });
+  });
+
+  try {
+    const payload = {
+      plans: [{ id: "p-local-1", constraints: { title: "Local Plan" }, plan: { title: "Local Plan", milestones: [] } }],
+      topics: [{ topicId: "t-1", planId: "p-local-1", topicName: "Arrays", sourceTaskId: "task-1", learnedAt: "2026-01-01T00:00:00Z", nextReviewAt: "2026-01-02T00:00:00Z", reviewIntervalDays: 1, reviewCount: 0, lastRecallScore: null, status: "learning" }],
+      attempts: [{ attemptId: "att-1", planId: "p-local-1", topicId: "t-1", topicName: "Arrays", revisionDate: "2026-01-01T00:00:00Z", method: "mcq", questionsAttempted: 2, correctAnswers: 2, incorrectAnswers: 0, recallScore: 1, nextScheduledReviewAt: "2026-01-04T00:00:00Z" }],
+      assessments: [{ assessmentId: "p-local-1::task::task-1", planId: "p-local-1", level: "task", unitId: "task-1", unitTitle: "Arrays", status: "completed", questions: [] }],
+      assessmentAttempts: [{ attemptId: "aa-1", assessmentId: "p-local-1::task::task-1", planId: "p-local-1", level: "task", unitId: "task-1", unitTitle: "Arrays", completedAt: "2026-01-01T00:00:00Z", totalQuestions: 3, correctAnswers: 3, incorrectAnswers: 0, scorePercent: 100 }]
+    };
+
+    const first = await fetch(`${srv.baseUrl}/api/migrate-local`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }).then(r => r.json());
+    assert.deepEqual(first.migrated, { plans: 1, topics: 1, attempts: 1, assessments: 1, assessmentAttempts: 1 });
+
+    // Second run must not duplicate anything
+    const second = await fetch(`${srv.baseUrl}/api/migrate-local`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }).then(r => r.json());
+    assert.deepEqual(second.migrated, { plans: 0, topics: 0, attempts: 0, assessments: 0, assessmentAttempts: 0 });
+  } finally {
+    await srv.close();
+  }
+});
+
+test("createApp throws when VERCEL=1 and Supabase is not configured", () => {
+  const prevVercel = process.env.VERCEL;
+  process.env.VERCEL = "1";
+  try {
+    assert.throws(
+      () =>
+        createApp({
+          aiProvider: { isConfigured: () => false, getInfo: () => ({ provider: "gemini", model: "test", configured: false }) },
+          supabaseClient: null,
+          store: null
+        }),
+      /Supabase configuration/
+    );
+  } finally {
+    if (prevVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = prevVercel;
   }
 });

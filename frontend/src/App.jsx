@@ -67,12 +67,34 @@ export default function App() {
     };
   }, []);
 
-  // Load user plans from Supabase/backend when authenticated
+  // Safely migrate any pre-auth localStorage data, then load user plans from Supabase/backend
   useEffect(() => {
     if (isSupabaseAuthEnabled && !session) return;
-    api.getPlans()
-      .then(res => {
-        if (!Array.isArray(res.plans)) return;
+    let cancelled = false;
+
+    async function syncAndLoadPlans() {
+      if (isSupabaseAuthEnabled && session?.user?.id) {
+        const localPlans = storage.getPlans();
+        if (localPlans.length > 0) {
+          try {
+            await api.migrateLocalData({
+              plans: localPlans,
+              topics: storage.getTopics(),
+              attempts: storage.getAttempts(),
+              assessments: storage.getAssessments(),
+              assessmentAttempts: storage.getAssessmentAttempts()
+            });
+          } catch {
+            // Preserve localStorage untouched if migration fails so no data is lost
+            return;
+          }
+        }
+      }
+
+      if (cancelled) return;
+      try {
+        const res = await api.getPlans();
+        if (cancelled || !Array.isArray(res.plans)) return;
         if (isSupabaseAuthEnabled || res.plans.length > 0) {
           setPlans(res.plans);
           storage.savePlans(res.plans);
@@ -96,8 +118,15 @@ export default function App() {
             storage.saveAssessmentAttempts([]);
           }
         }
-      })
-      .catch(() => {});
+      } catch {
+        // Keep existing local state on transient network errors
+      }
+    }
+
+    syncAndLoadPlans();
+    return () => {
+      cancelled = true;
+    };
   }, [session?.user?.id]);
 
   const activePlanRecord = useMemo(
