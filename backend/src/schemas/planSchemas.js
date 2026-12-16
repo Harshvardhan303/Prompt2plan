@@ -12,7 +12,7 @@ export const GoalConstraintsSchema = z.object({
   deadlineDays: z.coerce.number().int().min(1).max(365),
   hoursPerDay: z.coerce.number().min(0.25).max(16),
   availableDaysPerWeek: z.coerce.number().int().min(1).max(7).default(7),
-  unavailableDays: z.array(z.string().trim()).optional().default([]),
+  unavailableDays: z.array(z.string().trim()).max(14).optional().default([]),
   preferredWindows: z.string().trim().optional().default(""),
   unavailableHours: z.string().trim().optional().default(""),
   breakPreferences: z.string().trim().optional().default(""),
@@ -28,8 +28,8 @@ export const AnalyzeGoalRequestSchema = z.object({
 
 export const TopicOutlineSchema = z.object({
   topic: z.string().trim().min(1),
-  subtopics: z.array(z.string().trim()).default([]),
-  concepts: z.array(z.string().trim()).default([]),
+  subtopics: z.array(z.string().trim()).max(50).default([]),
+  concepts: z.array(z.string().trim()).max(50).default([]),
   example: z.string().trim().default("")
 });
 
@@ -42,13 +42,13 @@ export const TaskSchema = z.object({
   priority: TaskPriorityEnum.default("medium"),
   difficulty: TaskDifficultyEnum.default("beginner"),
   category: TaskCategoryEnum.default("learning"),
-  prerequisiteIds: z.array(z.string().trim()).default([]),
-  instructions: z.array(z.string().trim()).default([]),
+  prerequisiteIds: z.array(z.string().trim()).max(50).default([]),
+  instructions: z.array(z.string().trim()).max(50).default([]),
   practiceActivity: z.string().trim().default(""),
   deliverable: z.string().trim().default(""),
-  successCriteria: z.array(z.string().trim()).default([]),
-  topics: z.array(z.string().trim()).default([]),
-  subtopics: z.array(z.string().trim()).default([]),
+  successCriteria: z.array(z.string().trim()).max(50).default([]),
+  topics: z.array(z.string().trim()).max(50).default([]),
+  subtopics: z.array(z.string().trim()).max(50).default([]),
   status: TaskStatusEnum.default("pending"),
   scheduledWindow: z.string().trim().optional(),
   revisionTopicId: z.string().trim().optional()
@@ -61,13 +61,13 @@ export const MilestoneSchema = z.object({
   name: z.string().trim().min(1),
   description: z.string().trim().default(""),
   weekNumber: z.coerce.number().int().min(1).default(1),
-  learningObjectives: z.array(z.string().trim()).default([]),
-  prerequisites: z.array(z.string().trim()).default([]),
-  topics: z.array(z.string().trim()).default([]),
-  topicOutlines: z.array(TopicOutlineSchema).default([]),
-  exercises: z.array(z.string().trim()).default([]),
+  learningObjectives: z.array(z.string().trim()).max(50).default([]),
+  prerequisites: z.array(z.string().trim()).max(50).default([]),
+  topics: z.array(z.string().trim()).max(50).default([]),
+  topicOutlines: z.array(TopicOutlineSchema).max(50).default([]),
+  exercises: z.array(z.string().trim()).max(50).default([]),
   expectedOutcome: z.string().trim().default(""),
-  tasks: z.array(TaskSchema).min(1)
+  tasks: z.array(TaskSchema).min(1).max(200)
 });
 
 export const PlanExplanatorySummarySchema = z.object({
@@ -82,13 +82,13 @@ export const AIPlanOutputSchema = z.object({
   summary: z.string().trim().min(1),
   durationDays: z.coerce.number().int().min(1),
   dailyMinutes: z.coerce.number().int().min(15),
-  learningPhases: z.array(z.string().trim()).default([]),
+  learningPhases: z.array(z.string().trim()).max(50).default([]),
   planSummary: PlanExplanatorySummarySchema.default({
     whatYouWillLearn: "",
     whatYouWillPractise: "",
     whatYouWillBeAbleToDo: ""
   }),
-  milestones: z.array(MilestoneSchema).min(1)
+  milestones: z.array(MilestoneSchema).min(1).max(100)
 });
 
 export const GeneratePlanRequestSchema = z.object({
@@ -99,14 +99,14 @@ export const GeneratePlanRequestSchema = z.object({
 export const ValidatePlanRequestSchema = z.object({
   plan: AIPlanOutputSchema,
   constraints: GoalConstraintsSchema,
-  revisions: z.array(z.any()).optional().default([])
+  revisions: z.array(z.any()).max(200).optional().default([])
 });
 
 export const ReplanRequestSchema = z.object({
   planId: z.string().trim().optional(),
   constraints: GoalConstraintsSchema,
   currentPlan: AIPlanOutputSchema.passthrough(),
-  dueRevisions: z.array(z.any()).optional().default([]),
+  dueRevisions: z.array(z.any()).max(200).optional().default([]),
   currentDayIndex: z.coerce.number().int().min(1).default(1),
   useDemo: z.boolean().optional().default(false)
 });
@@ -121,14 +121,14 @@ export const CreateTopicSchema = z.object({
   topicName: z.string().trim().min(1),
   sourceTaskId: z.string().trim().min(1),
   learnedAt: z.string().trim().optional(),
-  prerequisiteTopicIds: z.array(z.string().trim()).optional().default([])
+  prerequisiteTopicIds: z.array(z.string().trim()).max(50).optional().default([])
 });
 
 export const RecallRequestSchema = z.object({
   topicId: z.string().trim().min(1),
   topicName: z.string().trim().min(1),
   studyContext: z.string().trim().optional().default(""),
-  relatedTopics: z.array(z.string().trim()).optional().default([]),
+  relatedTopics: z.array(z.string().trim()).max(50).optional().default([]),
   interleave: z.boolean().optional().default(false),
   useDemo: z.boolean().optional().default(false)
 });
@@ -154,15 +154,15 @@ export const McqQuestionSchema = z
   .superRefine((q, ctx) => {
     const ids = new Set(q.options.map(o => o.id));
     if (ids.size !== 4) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "MCQ options must have unique IDs A, B, C, D." });
+      ctx.addIssue({ code: "custom", message: "MCQ options must have unique IDs A, B, C, D." });
     }
     if (!ids.has(q.correctOptionId)) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "correctOptionId must match one of the 4 options." });
+      ctx.addIssue({ code: "custom", message: "correctOptionId must match one of the 4 options." });
     }
   });
 
 export const RecallSetSchema = z.object({
-  questions: z.array(McqQuestionSchema).min(1)
+  questions: z.array(McqQuestionSchema).min(1).max(20)
 });
 
 export const CheckAnswerRequestSchema = z.object({
@@ -181,7 +181,7 @@ export const ReviewSubmissionSchema = z.object({
   incorrectAnswers: z.coerce.number().min(0),
   userExplanation: z.string().trim().optional().default(""),
   reviewDate: z.string().trim().optional(),
-  policyIntervals: z.array(z.coerce.number().int().min(1).max(180)).min(1).optional()
+  policyIntervals: z.array(z.coerce.number().int().min(1).max(180)).min(1).max(20).optional()
 });
 
 export const FeynmanExplainSchema = z.object({
@@ -194,10 +194,10 @@ export const FeynmanExplainSchema = z.object({
 
 export const FeynmanFeedbackSchema = z.object({
   clarityLevel: z.enum(["needs_work", "developing", "clear"]),
-  missingConcepts: z.array(z.string().trim()).default([]),
-  unclearParts: z.array(z.string().trim()).default([]),
+  missingConcepts: z.array(z.string().trim()).max(50).default([]),
+  unclearParts: z.array(z.string().trim()).max(50).default([]),
   simplerExplanation: z.string().trim().min(1),
-  reviewSuggestions: z.array(z.string().trim()).default([]),
+  reviewSuggestions: z.array(z.string().trim()).max(50).default([]),
   note: z.string().trim().default("AI-generated learning assistance, not a guaranteed measurement of understanding.")
 });
 
@@ -240,7 +240,7 @@ export const SubmitAssessmentAnswerSchema = z.object({
 export const CompleteAssessmentRequestSchema = z.object({
   planId: z.string().trim().optional(),
   reviewDate: z.string().trim().optional(),
-  policyIntervals: z.array(z.coerce.number().int().min(1).max(180)).min(1).optional()
+  policyIntervals: z.array(z.coerce.number().int().min(1).max(180)).min(1).max(20).optional()
 });
 
 export const UpdateAssessmentPositionSchema = z.object({
