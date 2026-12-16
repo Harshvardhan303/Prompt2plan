@@ -37,6 +37,7 @@ export default function App() {
 
   const [authReady, setAuthReady] = useState(!isSupabaseAuthEnabled);
   const [session, setSession] = useState(null);
+  const [recoveryMode, setRecoveryMode] = useState(false);
 
   useEffect(() => {
     const theme = settings.theme === "light" ? "light" : "bioforge";
@@ -51,7 +52,12 @@ export default function App() {
       setSession(data?.session || null);
       setAuthReady(true);
     });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === "PASSWORD_RECOVERY") {
+        setRecoveryMode(true);
+      } else if (event === "SIGNED_OUT") {
+        setRecoveryMode(false);
+      }
       setSession(nextSession || null);
       setAuthReady(true);
     });
@@ -575,8 +581,13 @@ export default function App() {
     );
   }
 
-  if (isSupabaseAuthEnabled && !session) {
-    return <AuthGate />;
+  if (isSupabaseAuthEnabled && (!session || recoveryMode)) {
+    return (
+      <AuthGate
+        initialMode={recoveryMode ? "reset" : "signin"}
+        onPasswordUpdated={() => setRecoveryMode(false)}
+      />
+    );
   }
 
   return (

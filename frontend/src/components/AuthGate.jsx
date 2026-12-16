@@ -1,13 +1,24 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { supabase } from "../services/supabaseClient";
 
-export default function AuthGate() {
-  const [mode, setMode] = useState("signin");
+export default function AuthGate({ initialMode = "signin", onPasswordUpdated }) {
+  const [mode, setMode] = useState(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    setMode(initialMode);
+  }, [initialMode]);
+
+  function switchMode(nextMode) {
+    setMode(nextMode);
+    setError("");
+    setMessage("");
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -27,6 +38,21 @@ export default function AuthGate() {
           setMessage("Account created. Check your email to confirm, then sign in.");
           setMode("signin");
         }
+      } else if (mode === "forgot") {
+        const { error: resetErr } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: window.location.origin
+        });
+        if (resetErr) throw resetErr;
+        setMessage("Password reset link sent. Check your email (and spam folder).");
+      } else if (mode === "reset") {
+        if (password !== confirmPassword) {
+          throw new Error("Passwords do not match.");
+        }
+        const { error: updateErr } = await supabase.auth.updateUser({ password });
+        if (updateErr) throw updateErr;
+        setPassword("");
+        setConfirmPassword("");
+        onPasswordUpdated?.();
       } else {
         const { error: signInErr } = await supabase.auth.signInWithPassword({
           email: email.trim(),
@@ -40,6 +66,25 @@ export default function AuthGate() {
       setLoading(false);
     }
   }
+
+  const heading =
+    mode === "signin"
+      ? "Sign in"
+      : mode === "signup"
+      ? "Create account"
+      : mode === "forgot"
+      ? "Reset password"
+      : "Set new password";
+
+  const submitLabel = loading
+    ? "Please wait..."
+    : mode === "signin"
+    ? "Sign In"
+    : mode === "signup"
+    ? "Create Account"
+    : mode === "forgot"
+    ? "Send Reset Link"
+    : "Update Password";
 
   return (
     <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 24 }}>
@@ -57,59 +102,80 @@ export default function AuthGate() {
           </div>
         </div>
 
-        <h2>{mode === "signin" ? "Sign in" : "Create account"}</h2>
+        <h2>{heading}</h2>
         <p className="muted small">
-          Access your learning roadmaps, completed tasks, and quiz history from any device.
+          {mode === "forgot"
+            ? "Enter your account email and we'll send a password reset link."
+            : mode === "reset"
+            ? "Enter a new password for your account."
+            : "Access your learning roadmaps, completed tasks, and quiz history from any device."}
         </p>
 
         <form onSubmit={handleSubmit} className="page-stack mt">
-          <label>
-            Email
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </label>
-          <label>
-            Password
-            <input
-              type="password"
-              required
-              minLength={6}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </label>
+          {mode !== "reset" && (
+            <label>
+              Email
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </label>
+          )}
+
+          {mode !== "forgot" && (
+            <label>
+              {mode === "reset" ? "New password" : "Password"}
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </label>
+          )}
+
+          {mode === "reset" && (
+            <label>
+              Confirm new password
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+              />
+            </label>
+          )}
 
           {error && <div className="notice error">{error}</div>}
           {message && <div className="notice info">{message}</div>}
 
           <button type="submit" className="btn-primary full-width" disabled={loading}>
-            {loading
-              ? "Please wait..."
-              : mode === "signin"
-              ? "Sign In"
-              : "Create Account"}
+            {submitLabel}
           </button>
         </form>
 
-        <div className="mt" style={{ textAlign: "center" }}>
-          <button
-            type="button"
-            className="btn-ghost small"
-            onClick={() => {
-              setMode(m => (m === "signin" ? "signup" : "signin"));
-              setError("");
-              setMessage("");
-            }}
-          >
-            {mode === "signin"
-              ? "Need an account? Create one"
-              : "Already have an account? Sign in"}
-          </button>
-        </div>
+        {mode !== "reset" && (
+          <div className="mt" style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "center" }}>
+            {mode === "signin" && (
+              <button type="button" className="btn-ghost small" onClick={() => switchMode("forgot")}>
+                Forgot password?
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn-ghost small"
+              onClick={() => switchMode(mode === "signin" ? "signup" : "signin")}
+            >
+              {mode === "signin"
+                ? "Need an account? Create one"
+                : "Already have an account? Sign in"}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
