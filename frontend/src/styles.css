@@ -619,3 +619,11 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); }
   .curriculum-sidebar { position: static; max-height: none; }
   .span-2 { grid-column: span 1; }
 }
+
+@media (max-width: 600px) {
+  .main-content { padding: 14px; }
+  .surface { padding: 16px; }
+  .modal-card { padding: 18px; }
+  .sidebar-nav { flex-direction: row; flex-wrap: wrap; gap: 6px; }
+  .hero-actions, .row-actions { flex-wrap: wrap; }
+}

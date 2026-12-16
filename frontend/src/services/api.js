@@ -112,5 +112,10 @@ export const api = {
     request(`/assessments/${encodeURIComponent(assessmentId)}/position`, {
       method: "PATCH",
       body: JSON.stringify({ currentIndex })
+    }),
+  migrateLocalData: (payload) =>
+    request("/migrate-local", {
+      method: "POST",
+      body: JSON.stringify(payload)
     })
 };

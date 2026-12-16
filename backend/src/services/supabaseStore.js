@@ -117,6 +117,26 @@ export class SupabasePlanStore {
     this.db = supabaseClient;
   }
 
+  /**
+   * Enforce user ownership before upserting with service-role credentials,
+   * preventing primary-key collisions from overwriting another user's row.
+   */
+  async assertRowOwnership(table, idColumn, idValue, userId) {
+    const existing = assertOk(
+      await this.db
+        .from(table)
+        .select("user_id")
+        .eq(idColumn, idValue)
+        .maybeSingle()
+    );
+    if (existing && existing.user_id !== userId) {
+      const err = new Error("Forbidden: record belongs to another user.");
+      err.status = 403;
+      err.code = "FORBIDDEN";
+      throw err;
+    }
+  }
+
   async listPlans(userId) {
     const data = assertOk(
       await this.db
@@ -141,6 +161,7 @@ export class SupabasePlanStore {
   }
 
   async savePlan(planRecord, userId) {
+    await this.assertRowOwnership("plans", "id", planRecord.id, userId);
     const data = assertOk(
       await this.db
         .from("plans")
@@ -187,6 +208,7 @@ export class SupabasePlanStore {
   }
 
   async upsertTopic(topic, userId) {
+    await this.assertRowOwnership("topics", "topic_id", topic.topicId, userId);
     const data = assertOk(
       await this.db
         .from("topics")
@@ -254,6 +276,7 @@ export class SupabasePlanStore {
   }
 
   async saveQuizSession(session, userId) {
+    await this.assertRowOwnership("quiz_sessions", "session_id", session.sessionId, userId);
     const data = assertOk(
       await this.db
         .from("quiz_sessions")
@@ -308,6 +331,7 @@ export class SupabasePlanStore {
   }
 
   async upsertAssessment(assessment, userId) {
+    await this.assertRowOwnership("assessments", "assessment_id", assessment.assessmentId, userId);
     const data = assertOk(
       await this.db
         .from("assessments")
