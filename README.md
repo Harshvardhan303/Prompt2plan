@@ -124,3 +124,23 @@ Both `frontend/` and `backend/` include `vercel.json` for Vercel deployment:
 - **Backend (`prompt2plan-api`):** Configure `GEMINI_API_KEY`, `GEMINI_MODEL`, `SUPABASE_URL`, and `SUPABASE_SERVICE_ROLE_KEY` in Vercel Environment Variables, then run `vercel --prod` from `prompt2plan/backend`.
 - **Frontend (`prompt2plan`):** Configure `VITE_API_URL`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_ANON_KEY` in Vercel Environment Variables, then run `vercel --prod` from `prompt2plan/frontend`.
 - **Supabase Auth Redirects:** Add your deployed frontend URL to **Authentication → URL Configuration** in the Supabase Dashboard.
+
+---
+
+## API Endpoints
+
+All endpoints except `GET /api/health` require a valid Supabase Bearer JWT when Supabase Auth is enabled:
+
+- **System & Migration:** `GET /api/health`, `POST /api/migrate-local`
+- **Planning & Scheduling:** `POST /api/analyze-goal`, `POST /api/generate-plan`, `POST /api/validate-plan`, `POST /api/replan`
+- **Plans & Progress:** `GET /api/plans`, `GET /api/plans/:id`, `PATCH /api/plans/:id/constraints`, `PATCH /api/tasks/:taskId/status`, `GET /api/plans/:id/progress`
+- **Memory & Spaced Repetition:** `GET /api/plans/:id/memory`, `POST /api/memory/topics`, `GET /api/memory/due`, `POST /api/memory/recall`, `POST /api/memory/answer`, `POST /api/memory/review`, `POST /api/memory/explain`, `POST /api/memory/reschedule-missed`
+- **Assessments:** `GET /api/plans/:id/assessments`, `POST /api/assessments/trigger`, `POST /api/assessments/:assessmentId/generate`, `POST /api/assessments/:assessmentId/answer`, `POST /api/assessments/:assessmentId/complete`, `POST /api/assessments/:assessmentId/retake`, `PATCH /api/assessments/:assessmentId/position`
+
+---
+
+## Known Limitations
+
+- **Supabase Free Email Limit:** Built-in Supabase SMTP is rate-limited to 2 emails/hour unless a custom SMTP provider is configured (turning off "Confirm email" in Supabase Auth avoids sign-up bottlenecks).
+- **Frontend Testing:** Automated tests cover backend services, auth, scheduler, memory, and API integration; the frontend is verified via `vite build` and manual/live checks rather than an automated UI test suite.
+- **Local Single-User Mode:** When Supabase env vars are omitted locally, the backend falls back to `JsonPlanStore` (`backend/data/store.json`); in Vercel production (`VERCEL=1`), Supabase configuration is strictly required.

@@ -105,8 +105,27 @@ export function createApp({
       : new JsonPlanStore(path.join(__dirname, "..", "data", "store.json")));
   const requireAuth = createAuthMiddleware({ supabaseClient });
 
+  const extraOrigins = String(process.env.CORS_ORIGINS || "")
+    .split(",")
+    .map(s => s.trim())
+    .filter(Boolean);
+  const allowedOriginPatterns = [
+    /^https:\/\/prompt2plan(?:-[a-z0-9-]+)?\.vercel\.app$/i,
+    /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i
+  ];
+
   const app = express();
-  app.use(cors());
+  app.use(
+    cors({
+      origin(origin, callback) {
+        if (!origin) return callback(null, true);
+        if (extraOrigins.includes(origin) || allowedOriginPatterns.some(rx => rx.test(origin))) {
+          return callback(null, true);
+        }
+        return callback(new Error("Origin not allowed by CORS."));
+      }
+    })
+  );
   app.use(express.json({ limit: "2mb" }));
 
   app.get("/api/health", (req, res) => {

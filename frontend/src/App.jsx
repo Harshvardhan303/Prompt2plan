@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import Layout from "./components/Layout";
 import AuthGate from "./components/AuthGate";
 import GoalBuilder from "./components/GoalBuilder";
 import AssessmentModal from "./components/AssessmentModal";
 import OverviewPage from "./pages/OverviewPage";
-import PlansPage from "./pages/PlansPage";
-import MemoryPage from "./pages/MemoryPage";
-import ProgressPage from "./pages/ProgressPage";
-import SettingsPage from "./pages/SettingsPage";
+
+const PlansPage = lazy(() => import("./pages/PlansPage"));
+const MemoryPage = lazy(() => import("./pages/MemoryPage"));
+const ProgressPage = lazy(() => import("./pages/ProgressPage"));
+const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 import { api } from "./services/api";
 import { storage } from "./services/storage";
 import { isSupabaseAuthEnabled, supabase } from "./services/supabaseClient";
@@ -641,6 +642,7 @@ export default function App() {
         />
       ) : (
         <div key={location.pathname}>
+        <Suspense fallback={<div className="surface muted">Loading view...</div>}>
         <Routes location={location}>
           <Route
             path="/"
@@ -710,6 +712,7 @@ export default function App() {
             }
           />
         </Routes>
+        </Suspense>
         </div>
       )}
 
